@@ -27,6 +27,9 @@ jobs:
   auto_clean:
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout
+        uses: actions/checkout@main
+
       - name: Delete old Workflow runs
         if: ${{ !inputs.dry_run }}
         uses: ophub/delete-releases-workflows@main
