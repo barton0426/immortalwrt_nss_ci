@@ -131,5 +131,14 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(seen, [('GET', '/releases?per_page=100&page=1', (200,))])
 
 
+class WorkflowGateTests(unittest.TestCase):
+    def test_manual_auto_clean_does_not_trigger_builds(self):
+        for name in ('ARMSR-ALL.yml', 'OWRT-ALL.yml', 'QCA-ALL.yml'):
+            text = (HERE.parent / 'workflows' / name).read_text(encoding='utf-8')
+            self.assertIn(
+                "github.event.workflow_run.event == 'schedule'", text,
+                msg='%s must only auto-build after the scheduled Auto-Clean' % name)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -31,6 +31,8 @@ permissions: write-all
 jobs:
   config:
     name: ${{matrix.CONFIG}}
+    #只有每日 schedule 的 Auto-Clean 才自动编译；手动 Auto-Clean/dry_run 只清理
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'schedule' }}
     strategy:
       fail-fast: false
       #max-parallel: 3

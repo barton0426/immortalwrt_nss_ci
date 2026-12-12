@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: '只打印将删除的 Release，不实际删除（注意：完成后仍会触发下游编译）'
+        description: '只打印将删除的 Release，不实际删除；手动 dispatch 不会触发下游编译'
         type: boolean
         default: false
 
