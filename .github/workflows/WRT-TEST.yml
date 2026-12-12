@@ -19,7 +19,7 @@ on:
           #- IPQ53XX（无此设备）
           - IPQ60XX-WIFI-NO
           - IPQ60XX-WIFI-YES
-          - IPQ807X-WIFI-NO
+          #- IPQ807X-WIFI-NO（AX6仅保留WIFI-YES）
           - IPQ807X-WIFI-YES
           #- IPQ95XX（无此设备）
           #- MEDIATEK-WIFI-NO（无此设备）

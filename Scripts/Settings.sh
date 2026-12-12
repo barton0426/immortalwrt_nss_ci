@@ -44,6 +44,12 @@ echo "CONFIG_PACKAGE_luci-theme-$WRT_THEME=y" >> ./.config
 echo "CONFIG_PACKAGE_luci-app-$WRT_THEME=y" >> ./.config
 echo "CONFIG_PACKAGE_luci-app-$WRT_THEME-config=y" >> ./.config
 
+#ARMSR Docker容器复用宿主内核：移除GENERAL.txt显式追加的kmod，保留PRIVATE.txt/WRT_PACKAGE显式覆盖与make defconfig自动依赖
+if [[ "${WRT_TARGET^^}" == *"ARMSR"* ]]; then
+	sed -i '/^CONFIG_PACKAGE_kmod-/d' ./.config
+	echo "armsr explicit kmods trimmed from .config!"
+fi
+
 #引入私有扩展配置
 if [ -f "$GITHUB_WORKSPACE/Config/PRIVATE.txt" ]; then
 	echo "Applying private configurations from PRIVATE.txt..."
