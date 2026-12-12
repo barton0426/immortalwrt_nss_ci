@@ -26,15 +26,58 @@ FIX() {
 GNUTLS_FILE="$FEEDS_PATH/packages/libs/gnutls/Makefile"
 FIX "gnutls" "$GNUTLS_FILE" sed -i '/package.mk/a CONFIGURE_ARGS += --without-tpm2' "$GNUTLS_FILE"
 
-#修改argon主题字体和颜色
-ARGON_FILE="$PACKAGE_PATH/luci-theme-argon/luci-app-argon-config/root/etc/config/argon"
-FIX "theme-argon" "$ARGON_FILE" sed -i "s/primary '.*'/primary '#31a1a1'/g; s/'0.2'/'0.5'/g; s/'none'/'bing'/g; s/'600'/'normal'/g" "$ARGON_FILE"
+#从HomeProxy的conffiles(keep.d)移除dashboard，避免sysupgrade备份膨胀~8MB
+HP_MK="$PACKAGE_PATH/packages/luci-app-homeproxy/Makefile"
+FIX "homeproxy-keepd" "$HP_MK" sed -i '\|^/etc/homeproxy/dashboard/$|d' "$HP_MK"
 
-#修改aurora菜单式样
-AURORA_PATH="$PACKAGE_PATH/luci-app-aurora-config/root/usr/share/aurora"
-FIX "theme-aurora" "$AURORA_PATH" find "$AURORA_PATH" -type f -name '*.template' -exec sed -i \
-	"s/nav_type '.*'/nav_type 'dropdown'/g; s/struct_radius_base '.*'/struct_radius_base '0.125rem'/g" {} +
+#固化LuCI getFeatures 300s缓存，减少小内存路由器频繁探测进程/文件开销
+patch_luci_features() {
+	python3 - "$1" <<'PY'
+import pathlib, re, sys
 
-#修改natmapt菜单位置
-NATMAPT_FILE="$PACKAGE_PATH/luci-app-natmapt/root/usr/share/luci/menu.d/luci-app-natmap.json"
-FIX "natmapt" "$NATMAPT_FILE" sed -i "s/network/services/g" "$NATMAPT_FILE"
+path = pathlib.Path(sys.argv[1])
+text = path.read_text(encoding='utf-8')
+if '__feat_cache' in text:
+    sys.exit(0)
+
+m = re.search(r"^(import\s+\{[^}]*\}\s+from\s+'fs';)$", text, re.M)
+if not m:
+    sys.exit(1)
+imp = m.group(1)
+if 'writefile' not in imp:
+    if 'readfile,' not in imp:
+        sys.exit(1)
+    text = text[:m.start(1)] + imp.replace('readfile,', 'readfile, writefile,', 1) + text[m.end(1):]
+
+start_anchor = "\tgetFeatures: {\n\t\tcall: function() {\n"
+end_anchor = "\n\t\t\treturn result;\n\t\t}\n\t},"
+if start_anchor not in text:
+    sys.exit(1)
+
+idx = text.index(start_anchor)
+end_idx = text.find(end_anchor, idx)
+if end_idx == -1:
+    sys.exit(1)
+
+cache_read = (
+    '\t\t\tconst __feat_cache = "/var/run/luci-features.json";\n'
+    '\t\t\tlet __feat_cached = readfile(__feat_cache);\n'
+    '\t\t\tif (__feat_cached) {\n'
+    '\t\t\t\ttry {\n'
+    '\t\t\t\t\tlet __feat_obj = json(__feat_cached);\n'
+    '\t\t\t\t\tif (__feat_obj && __feat_obj.t && (time() - __feat_obj.t) < 300)\n'
+    '\t\t\t\t\t\treturn __feat_obj.f;\n'
+    '\t\t\t\t} catch (e) {}\n'
+    '\t\t\t}\n'
+)
+cache_write = '\n\t\t\twritefile(__feat_cache, sprintf("%J", { t: time(), f: result }));'
+
+block = text[idx:end_idx + len(end_anchor)]
+block = block.replace(start_anchor, start_anchor + cache_read, 1)
+block = block.replace(end_anchor, cache_write + end_anchor, 1)
+path.write_text(text[:idx] + block + text[end_idx + len(end_anchor):], encoding='utf-8')
+PY
+}
+
+LUCI_UCODE="$FEEDS_PATH/luci/modules/luci-base/root/usr/share/rpcd/ucode/luci"
+FIX "luci-features-cache" "$LUCI_UCODE" patch_luci_features "$LUCI_UCODE"

@@ -56,8 +56,14 @@ if [ -n "$WRT_PACKAGE" ]; then
 fi
 
 #ARMSR平台调整 - 移除kmod-thunderx-net（上游package定义已删除，但Device/Packages仍引用）
+#并为Docker容器内dnsmasq固化nofile上限，防止高宿主ulimit导致启动卡死
 if [[ "${WRT_TARGET^^}" == *"ARMSR"* ]]; then
 	sed -i 's/ $(if $(CONFIG_aarch64),kmod-thunderx-net)//' ./target/linux/armsr/image/Makefile
+	DNSMASQ_INIT="./package/network/services/dnsmasq/files/dnsmasq.init"
+	if [ -f "$DNSMASQ_INIT" ] && ! grep -q 'nofile="65535 65535"' "$DNSMASQ_INIT"; then
+		sed -i '/procd_open_instance \$cfg/a \\tprocd_set_param limits nofile="65535 65535"' "$DNSMASQ_INIT"
+		echo "armsr dnsmasq nofile limit injected!"
+	fi
 fi
 
 #高通平台调整
