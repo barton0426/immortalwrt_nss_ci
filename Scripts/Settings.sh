@@ -35,14 +35,15 @@ echo "CONFIG_PACKAGE_luci-mod-system=y" >> ./.config
 echo "CONFIG_PACKAGE_luci-app-firewall=y" >> ./.config
 echo "CONFIG_PACKAGE_luci-proto-ppp=y" >> ./.config
 echo "CONFIG_PACKAGE_luci-proto-ipv6=y" >> ./.config
-echo "CONFIG_PACKAGE_luci-theme-bootstrap=y" >> ./.config
 echo "CONFIG_PACKAGE_rpcd-mod-rrdns=y" >> ./.config
 echo "CONFIG_PACKAGE_uhttpd=y" >> ./.config
 echo "CONFIG_PACKAGE_uhttpd-mod-ubus=y" >> ./.config
 echo "CONFIG_LUCI_LANG_zh_Hans=y" >> ./.config
 echo "CONFIG_PACKAGE_luci-theme-$WRT_THEME=y" >> ./.config
-echo "CONFIG_PACKAGE_luci-app-$WRT_THEME=y" >> ./.config
-echo "CONFIG_PACKAGE_luci-app-$WRT_THEME-config=y" >> ./.config
+if [ "$WRT_THEME" != "bootstrap" ]; then
+	echo "CONFIG_PACKAGE_luci-app-$WRT_THEME=y" >> ./.config
+	echo "CONFIG_PACKAGE_luci-app-$WRT_THEME-config=y" >> ./.config
+fi
 
 #ARMSR Docker容器复用宿主内核：移除GENERAL.txt显式追加的kmod，保留PRIVATE.txt/WRT_PACKAGE显式覆盖与make defconfig自动依赖
 if [[ "${WRT_TARGET^^}" == *"ARMSR"* ]]; then

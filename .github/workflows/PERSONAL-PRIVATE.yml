@@ -48,7 +48,7 @@ jobs:
       WRT_PRIVATE_COMMIT: ${{ inputs.private_commit }}
       WRT_FIRMWARE_COMMIT: ${{ inputs.firmware_commit }}
       WRT_CONFIG: ${{ inputs.target == 'x86-64' && 'X86' || inputs.target == 'armsr-armv8' && 'ARMSR' || inputs.target == 'ipq60xx-zn_m2' && 'IPQ60XX-WIFI-NO' || 'IPQ807X-WIFI-YES' }}
-      WRT_THEME: vantage
+      WRT_THEME: bootstrap
       WRT_NAME: OWRT
       WRT_SSID: OWRT
       WRT_WORD: '12345678'

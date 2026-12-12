@@ -671,7 +671,7 @@ sys.exit(7)
             'CONFIG_TARGET_DEVICE_qualcommax_ipq60xx_DEVICE_qihoo_360v6=y',
             'CONFIG_TARGET_DEVICE_qualcommax_ipq807x_DEVICE_redmi_ax6=y',
             'CONFIG_TARGET_KERNEL_PARTSIZE=128', 'CONFIG_TARGET_ROOTFS_PARTSIZE=4096',
-            'CONFIG_PACKAGE_luci-app-dockerman=y', 'CONFIG_PACKAGE_luci-theme-vantage=y'])
+            'CONFIG_PACKAGE_luci-app-dockerman=y', 'CONFIG_PACKAGE_luci-theme-bootstrap=y'])
         for choice, (_, arch, target, subtarget, package_arch, device) in b.TARGETS.items():
             with self.subTest(choice=choice):
                 result = b.select_target(content, choice)

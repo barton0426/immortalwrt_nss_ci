@@ -58,7 +58,7 @@ def safe_environment(state, checkout, choice):
            'GOFLAGS': '', 'CGO_ENABLED': '0', 'GOMODCACHE': str(state / 'gomod'),
            'GOCACHE': str(state / 'gocache'), 'GOPROXY': 'https://proxy.golang.org',
            'GOSUMDB': 'sum.golang.org', 'WRT_CONFIG': config, 'WRT_TARGET': target,
-           'WRT_SUBTARGET': subtarget, 'WRT_THEME': 'vantage', 'WRT_NAME': 'OWRT',
+           'WRT_SUBTARGET': subtarget, 'WRT_THEME': 'bootstrap', 'WRT_NAME': 'OWRT',
            'WRT_SSID': 'OWRT', 'WRT_WORD': '12345678', 'WRT_IP': '192.168.10.1',
            'WRT_PW': '无', 'WRT_REPO': PUBLIC_SOURCE, 'WRT_BRANCH': 'owrt',
            'WRT_SOURCE': 'VIKINGYFY/immortalwrt', 'WRT_INFO': 'immortalwrt',
