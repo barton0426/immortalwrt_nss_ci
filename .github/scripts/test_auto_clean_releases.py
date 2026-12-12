@@ -139,6 +139,11 @@ class WorkflowGateTests(unittest.TestCase):
                 "github.event.workflow_run.event == 'schedule'", text,
                 msg='%s must only auto-build after the scheduled Auto-Clean' % name)
 
+    def test_armsr_docker_requires_successful_compile(self):
+        text = (HERE.parent / 'workflows' / 'ARMSR-ALL.yml').read_text(
+            encoding='utf-8')
+        self.assertIn("needs.compile.result == 'success'", text)
+
 
 if __name__ == '__main__':
     unittest.main()
