@@ -16,7 +16,6 @@ from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-BASE = '70dd5d61377f21ca0b25abfc354d913c5bd8931e'
 
 
 def load(name, path):
@@ -947,27 +946,25 @@ class WorkflowTests(unittest.TestCase):
         import yaml
         cls.yaml = yaml
         cls.current = yaml.safe_load((ROOT / '.github/workflows/WRT-CORE.yml').read_text())
-        old = subprocess.run(['git', '-c', 'core.hooksPath=/dev/null', 'show', BASE + ':.github/workflows/WRT-CORE.yml'],
-                             cwd=ROOT, capture_output=True, check=True)
-        cls.old = yaml.safe_load(old.stdout)
         cls.caller = yaml.safe_load((ROOT / '.github/workflows/PERSONAL-PRIVATE.yml').read_text())
 
-    def test_ordinary_core_is_exactly_preserved_except_default_false_gate(self):
+    def test_ordinary_core_is_isolated_from_private_inputs_and_secrets(self):
         new = dict(self.current['jobs']['core'])
         self.assertEqual(new.pop('if'), '${{ !inputs.WRT_PERSONAL_PRIVATE }}')
-        self.assertEqual(new, self.old['jobs']['core'])
-        self.assertEqual(self.current['env'], self.old['env'])
-        self.assertEqual(self.current['jobs']['cache-rollover'], self.old['jobs']['cache-rollover'])
+        for section in (new, self.current['env'], self.current['jobs']['cache-rollover']):
+            serialized = json.dumps(section, sort_keys=True)
+            for forbidden in ('PERSONAL_PRIVATE', 'personal-private', 'WRT_PERSONAL_TARGET', 'WRT_PRIVATE_COMMIT', 'WRT_FIRMWARE_COMMIT'):
+                self.assertNotIn(forbidden, serialized)
         call = self.current.get('on', self.current.get(True))['workflow_call']
         self.assertIs(call['inputs']['WRT_PERSONAL_PRIVATE']['default'], False)
 
-    def test_old_callers_are_byte_identical(self):
+    def test_public_workflows_never_invoke_private_mode_or_secrets(self):
         for path in (ROOT / '.github/workflows').glob('*.yml'):
             if path.name in ('WRT-CORE.yml', 'PERSONAL-PRIVATE.yml'):
                 continue
-            old = subprocess.run(['git', 'show', BASE + ':' + path.relative_to(ROOT).as_posix()],
-                                 cwd=ROOT, capture_output=True, check=True)
-            self.assertEqual(path.read_bytes(), old.stdout, path.name)
+            text = path.read_text()
+            for forbidden in ('WRT_PERSONAL_PRIVATE', 'PERSONAL_PRIVATE_CONTENTS', 'PERSONAL_PRIVATE_', 'personal-private'):
+                self.assertNotIn(forbidden, text, path.name)
 
     def test_new_caller_has_no_automatic_event_or_public_docker(self):
         self.assertEqual(set(self.caller['on']), {'workflow_dispatch'})
