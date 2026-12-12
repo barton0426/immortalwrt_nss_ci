@@ -4,14 +4,14 @@
 name: Auto-Clean
 
 on:
-  #自动清理：每天早上5点
+  #自动清理：每天 21:13 CST（13:13 UTC）
   schedule:
     - cron: 13 13 * * *
   #手动清理
   workflow_dispatch:
     inputs:
       dry_run:
-        description: '只打印将删除的 Release，不实际删除'
+        description: '只打印将删除的 Release，不实际删除（注意：完成后仍会触发下游编译）'
         type: boolean
         default: false
 

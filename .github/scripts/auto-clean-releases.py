@@ -54,6 +54,8 @@ def select_older(releases, keep):
     """Return (groups, releases_to_delete) keeping ``keep`` newest per group."""
     groups = {}
     for release in releases:
+        if release.get('draft') or not release.get('tag_name'):
+            continue
         groups.setdefault(platform_key(release['tag_name']), []).append(release)
 
     delete = []
@@ -93,7 +95,9 @@ class GitHub:
     def releases(self):
         page = 1
         while True:
-            _, body = self.request('GET', '/releases?per_page=100&page=%d' % page)
+            _, body = self.request(
+                'GET', '/releases?per_page=100&page=%d' % page, allowed=(200,)
+            )
             data = json.loads(body)
             if not data:
                 return

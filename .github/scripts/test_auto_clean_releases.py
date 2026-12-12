@@ -105,6 +105,31 @@ class SelectionTests(unittest.TestCase):
         _, delete = release_cleaner.select_older(releases, 2)
         self.assertEqual({release['id'] for release in delete}, {30})
 
+    def test_draft_and_empty_tag_releases_are_skipped(self):
+        releases = [
+            {'id': 40, 'tag_name': '', 'created_at': '2026-12-10T00:00:00Z'},
+            {'id': 41, 'tag_name': None, 'created_at': '2026-12-11T00:00:00Z'},
+            {'id': 42, 'tag_name': 'X86-VIKINGYFY-owrt-26.12.10-10.00.00',
+             'created_at': '2026-12-10T00:00:00Z', 'draft': True},
+            make_release('X86-VIKINGYFY-owrt-26.12.11-10.00.00', release_id=43),
+            make_release('X86-VIKINGYFY-owrt-26.12.12-10.00.00', release_id=44),
+        ]
+        groups, delete = release_cleaner.select_older(releases, 2)
+        self.assertEqual(list(groups.keys()), ['X86'])
+        self.assertEqual(delete, [])
+
+    def test_releases_get_only_allows_http_200(self):
+        seen = []
+        gh = release_cleaner.GitHub('tok', 'owner/repo')
+
+        def fake_request(method, path, allowed=(200, 204, 404, 422)):
+            seen.append((method, path, allowed))
+            return 200, b'[]'
+
+        gh.request = fake_request
+        self.assertEqual(list(gh.releases()), [])
+        self.assertEqual(seen, [('GET', '/releases?per_page=100&page=1', (200,))])
+
 
 if __name__ == '__main__':
     unittest.main()
