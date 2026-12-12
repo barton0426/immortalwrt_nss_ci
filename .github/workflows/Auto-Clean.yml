@@ -35,7 +35,7 @@ jobs:
           delete_releases: false
           delete_tags: false
           delete_workflows: true
-          workflows_keep_day: 0
+          workflows_keep_day: 30
 
       - name: Prune releases to latest two per platform
         env:
