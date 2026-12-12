@@ -20,7 +20,7 @@ Open Actions → `Personal firmware (private downloads, manual only)` → Run wo
 | --- | --- | --- | --- | --- |
 | `x86-64` | `X86` | `amd64` | `x86 / 64` | `generic` |
 | `armsr-armv8` | `ARMSR` | `arm64` | `armsr / armv8` | `generic` |
-| `ipq60xx-zn_m2` | `IPQ60XX-WIFI-YES` | `arm64` | `qualcommax / ipq60xx` | `zn_m2` |
+| `ipq60xx-zn_m2` | `IPQ60XX-WIFI-NO` | `arm64` | `qualcommax / ipq60xx` | `zn_m2` |
 | `ipq807x-redmi_ax6-stock` | `IPQ807X-WIFI-YES` | `arm64` | `qualcommax / ipq807x` | `redmi_ax6-stock` |
 
 These are build target mappings, **not device or firmware acceptance results**. The personal profile uses multi-profile mode with exactly one selected device and ALL_PROFILES disabled. Raw device hyphens are preserved. X86 keeps the existing 4096 MiB rootfs setting, Docker and file services. N1 rootfs is a personal download, not a public Docker/GHCR update.

@@ -29,7 +29,7 @@ need, directory, write_json, sha256 = transport.need, transport.directory, trans
 TARGETS = {
     'x86-64': ('X86', 'amd64', 'x86', '64', 'x86_64', 'generic'),
     'armsr-armv8': ('ARMSR', 'arm64', 'armsr', 'armv8', 'aarch64_generic', 'generic'),
-    'ipq60xx-zn_m2': ('IPQ60XX-WIFI-YES', 'arm64', 'qualcommax', 'ipq60xx', 'aarch64_cortex-a53', 'zn_m2'),
+    'ipq60xx-zn_m2': ('IPQ60XX-WIFI-NO', 'arm64', 'qualcommax', 'ipq60xx', 'aarch64_cortex-a53', 'zn_m2'),
     'ipq807x-redmi_ax6-stock': ('IPQ807X-WIFI-YES', 'arm64', 'qualcommax', 'ipq807x', 'aarch64_cortex-a53', 'redmi_ax6-stock'),
 }
 PUBLIC_SOURCE = 'https://github.com/VIKINGYFY/immortalwrt.git'
@@ -63,7 +63,7 @@ def safe_environment(state, checkout, choice):
            'WRT_PW': '无', 'WRT_REPO': PUBLIC_SOURCE, 'WRT_BRANCH': 'owrt',
            'WRT_SOURCE': 'VIKINGYFY/immortalwrt', 'WRT_INFO': 'immortalwrt',
            'WRT_MARK': 'personal', 'WRT_PACKAGE': '', 'WRT_TEST': 'false',
-           'WRT_WIFI': 'WIFI-YES' if target == 'qualcommax' else 'none',
+           'WRT_WIFI': 'WIFI-NO' if config.endswith('WIFI-NO') else ('WIFI-YES' if config.endswith('WIFI-YES') else 'none'),
            'WRT_DATE': datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).strftime('%Y%m%d-%H%M')}
     env['PRIVATE_PREBUILT_INPUT'] = str(state / 'cli-input')
     env['PRIVATE_PREBUILT_DIR'] = str(state / 'prepared')
