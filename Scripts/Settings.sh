@@ -79,6 +79,16 @@ if [[ "${WRT_TARGET^^}" == *"QUALCOMMAX"* ]]; then
 	#无WIFI配置调整Q6大小
 	if [[ "$WRT_WIFI" == "WIFI-NO" ]]; then
 		find $DTS_PATH -type f ! -iname '*nowifi*' -exec sed -i 's/ipq\(6018\|8074\).dtsi/ipq\1-nowifi.dtsi/g' {} +
+		# target DEFAULT_PACKAGES 会在 make defconfig 时重新拉回 Wi-Fi 包，WIFI-NO 需从 target 源移除
+		sed -i -e 's/ wpad-openssl//g' \
+			-e 's/ kmod-ath11k-ahb//g' \
+			-e 's/ kmod-ath11k-pci//g' \
+			-e 's/kmod-ath11k//g' \
+			./target/linux/qualcommax/Makefile
+		for SUBTARGET in ipq60xx ipq807x; do
+			TARGET_MK="./target/linux/qualcommax/$SUBTARGET/target.mk"
+			[ -f "$TARGET_MK" ] && sed -i -e 's/ ath11k-firmware-[^ ]*//g' -e 's/ kmod-nss-wifi-drv//g' "$TARGET_MK"
+		done
 		echo "qualcommax set up nowifi successfully!"
 	fi
 fi
