@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Offline tests for per-platform release retention. No network or token."""
+import importlib.util
+from pathlib import Path
+import sys
+import unittest
+
+HERE = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location(
+    'auto_clean_releases_test_module', HERE / 'auto-clean-releases.py')
+release_cleaner = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = release_cleaner
+spec.loader.exec_module(release_cleaner)
+
+
+def make_release(tag, created='2026-01-01T00:00:00Z', release_id=1):
+    return {'id': release_id, 'tag_name': tag, 'created_at': created}
+
+
+class PlatformKeyTests(unittest.TestCase):
+    def test_public_tags_group_by_build_config(self):
+        self.assertEqual(
+            release_cleaner.platform_key(
+                'X86-VIKINGYFY-owrt-26.12.12-17.06.22'), 'X86')
+        self.assertEqual(
+            release_cleaner.platform_key(
+                'IPQ60XX-WIFI-NO-VIKINGYFY-owrt-26.12.12-17.16.12'),
+            'IPQ60XX-WIFI-NO')
+        self.assertEqual(
+            release_cleaner.platform_key(
+                'IPQ807X-WIFI-YES-VIKINGYFY-owrt-26.12.12-17.06.26'),
+            'IPQ807X-WIFI-YES')
+        self.assertEqual(
+            release_cleaner.platform_key(
+                'ARMSR-VIKINGYFY-owrt-26.12.11-19.00.32'), 'ARMSR')
+
+    def test_alternate_source_uses_same_platform(self):
+        self.assertEqual(
+            release_cleaner.platform_key(
+                'X86-immortalwrt-main-26.12.12-17.00.00'), 'X86')
+
+    def test_personal_tags_group_by_target(self):
+        self.assertEqual(
+            release_cleaner.platform_key('personal-x86-64-123-1'),
+            'personal-x86-64')
+        self.assertEqual(
+            release_cleaner.platform_key('personal-ipq60xx-zn_m2-456-2'),
+            'personal-ipq60xx-zn_m2')
+
+    def test_unknown_tag_is_its_own_group(self):
+        self.assertEqual(release_cleaner.platform_key('manual-test'),
+                         'manual-test')
+
+
+class SelectionTests(unittest.TestCase):
+    def setUp(self):
+        self.releases = [
+            make_release('X86-VIKINGYFY-owrt-26.12.10-10.00.00',
+                         release_id=1),
+            make_release('X86-VIKINGYFY-owrt-26.12.11-10.00.00',
+                         release_id=2),
+            make_release('X86-VIKINGYFY-owrt-26.12.12-10.00.00',
+                         release_id=3),
+            make_release('IPQ60XX-WIFI-NO-VIKINGYFY-owrt-26.12.09-10.00.00',
+                         release_id=6),
+            make_release('IPQ60XX-WIFI-NO-VIKINGYFY-owrt-26.12.10-10.00.00',
+                         release_id=4),
+            make_release('IPQ60XX-WIFI-NO-VIKINGYFY-owrt-26.12.11-10.00.00',
+                         release_id=5),
+        ]
+
+    def test_keeps_two_newest_per_group(self):
+        groups, delete = release_cleaner.select_older(self.releases, 2)
+        self.assertEqual(len(groups['X86']), 3)
+        self.assertEqual(
+            {release['id'] for release in delete}, {1, 6})
+
+    def test_keeps_single_release_group(self):
+        releases = [
+            make_release('ARMSR-VIKINGYFY-owrt-26.12.11-19.00.32',
+                         release_id=10),
+        ]
+        _, delete = release_cleaner.select_older(releases, 2)
+        self.assertEqual(delete, [])
+
+    def test_unknown_groups_are_not_merged(self):
+        releases = [
+            make_release('manual-a', release_id=20),
+            make_release('manual-b', release_id=21),
+            make_release('manual-c', release_id=22),
+        ]
+        _, delete = release_cleaner.select_older(releases, 2)
+        self.assertEqual(delete, [])
+
+    def test_personal_releases_keep_two_newest(self):
+        releases = [
+            make_release('personal-x86-64-100-1',
+                         '2026-12-10T00:00:00Z', release_id=30),
+            make_release('personal-x86-64-101-1',
+                         '2026-12-11T00:00:00Z', release_id=31),
+            make_release('personal-x86-64-102-1',
+                         '2026-12-12T00:00:00Z', release_id=32),
+        ]
+        _, delete = release_cleaner.select_older(releases, 2)
+        self.assertEqual({release['id'] for release in delete}, {30})
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -9,19 +9,41 @@ on:
     - cron: 13 13 * * *
   #手动清理
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '只打印将删除的 Release，不实际删除'
+        type: boolean
+        default: false
 
-permissions: write-all
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: auto-clean
+  cancel-in-progress: false
 
 jobs:
   auto_clean:
     runs-on: ubuntu-latest
     steps:
-      - name: Delete old Releases and Workflows
+      - name: Delete old Workflow runs
+        if: ${{ !inputs.dry_run }}
         uses: ophub/delete-releases-workflows@main
         with:
           gh_token: ${{secrets.GITHUB_TOKEN}}
-          delete_releases: true
-          releases_keep_latest: 1
-          delete_tags: true
+          delete_releases: false
+          delete_tags: false
           delete_workflows: true
           workflows_keep_day: 0
+
+      - name: Prune releases to latest two per platform
+        env:
+          GH_TOKEN: ${{secrets.GITHUB_TOKEN}}
+          GITHUB_REPOSITORY: ${{github.repository}}
+        run: |
+          args=(--keep 2)
+          if [[ "${{ inputs.dry_run }}" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          python3 -I -B .github/scripts/auto-clean-releases.py "${args[@]}"
