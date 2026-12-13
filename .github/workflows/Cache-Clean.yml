@@ -4,10 +4,8 @@
 name: Cache-Clean
 
 on:
-  #自动清理：每周一早上4点
-  schedule:
-    - cron: 12 12 * * 0
-  #手动清理
+  # WRT-CORE.yml 已内置 cache-rollover 按平台滚动清理旧缓存；
+  # 原 cron 12 12 * * 0 实为周日晚 20:12 CST（Auto-Clean 前 1 小时全清导致每周日冷编），已停用定时仅留手动触发。
   workflow_dispatch:
 
 permissions: write-all

@@ -36,18 +36,11 @@ jobs:
     name: ARMSR
     #只有每日 schedule 的 Auto-Clean 才自动编译；手动 Auto-Clean/dry_run 只清理
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'schedule' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        CONFIG: [ARMSR]
-        SOURCE: [VIKINGYFY/immortalwrt]
-        BRANCH: [owrt]
-
-    #调用公用编译核心WRT-CORE.yml
+    #调用公用编译核心WRT-CORE.yml（单平台直传参数，以便精准传递 release_tag output）
     uses: ./.github/workflows/WRT-CORE.yml
     with:
       #编译配置
-      WRT_CONFIG: ${{matrix.CONFIG}}
+      WRT_CONFIG: ARMSR
       #默认主题
       WRT_THEME: bootstrap
       #默认主机名
@@ -60,12 +53,12 @@ jobs:
       WRT_IP: 192.168.10.1
       #默认密码，仅作提示，修改无用
       WRT_PW: 无
-      #源码链接（官方24.x稳定版）
-      WRT_REPO: https://github.com/${{matrix.SOURCE}}.git
+      #源码链接（VIKINGYFY/immortalwrt owrt）
+      WRT_REPO: https://github.com/VIKINGYFY/immortalwrt.git
       #源码分支
-      WRT_BRANCH: ${{matrix.BRANCH}}
+      WRT_BRANCH: owrt
       #源码名称
-      WRT_SOURCE: ${{matrix.SOURCE}}
+      WRT_SOURCE: VIKINGYFY/immortalwrt
       #插件调整
       WRT_PACKAGE: ${{inputs.PACKAGE}}
       #仅输出配置文件
@@ -85,27 +78,29 @@ jobs:
       GH_TOKEN: ${{ github.token }}
 
     steps:
-      - uses: actions/checkout@main
-
+      # 无需 actions/checkout：仅基于 Release 的 rootfs.tar.gz 与下方内联 Dockerfile 构建镜像
       - name: Download rootfs.tar.gz from release
         id: release
+        env:
+          RELEASE_TAG: ${{ needs.compile.outputs.release_tag }}
         run: |
-          for i in $(seq 1 10); do
-            TAG=$(gh release list --repo ${{ github.repository }} \
-              --limit 20 --json tagName --jq \
-              '.[] | select(.tagName | startswith("ARMSR-")) | .tagName' | head -1)
-            if [ -n "$TAG" ]; then
-              echo "Found release: $TAG"
-              echo "tag=$TAG" >> $GITHUB_OUTPUT
-              gh release download "$TAG" --repo ${{ github.repository }} \
-                --pattern "*rootfs*.tar.gz" --dir /tmp/rootfs
+          set -euo pipefail
+          if [ -z "$RELEASE_TAG" ]; then
+            echo "Error: compile job did not emit release_tag output." >&2
+            exit 1
+          fi
+          echo "Target release: $RELEASE_TAG"
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          for i in 1 2 3; do
+            if gh release download "$RELEASE_TAG" --repo "${{ github.repository }}" \
+              --pattern "*rootfs*.tar.gz" --dir /tmp/rootfs --clobber; then
               ls -la /tmp/rootfs/
               exit 0
             fi
-            echo "Release not yet available, attempt $i/10..."
+            echo "Release asset not ready yet, attempt $i/3..."
             sleep 5
           done
-          echo "Failed to find ARMSR release after 10 attempts."
+          echo "Error: failed to download rootfs.tar.gz from release $RELEASE_TAG." >&2
           exit 1
 
       - name: Build Docker image

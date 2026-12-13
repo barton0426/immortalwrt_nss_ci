@@ -2,35 +2,191 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 VIKINGYFY
 
+set -euo pipefail
+
 FEEDS_PATH="./feeds"
 PACKAGE_PATH="./package"
 
-#修补命令统一入口：FIX <名称> <守卫目录> <命令...>
-#守卫目录不存在时直接跳过，保证在 bash -e 下不中断
-FIX() {
+# 必选修补入口：FIX_REQUIRED <名称> <目标路径> <命令...>
+# 目标文件缺失或修补命令失败时立即中止编译，避免关键护栏静默失效
+FIX_REQUIRED() {
 	local NAME=$1
-	local GUARD=$2
+	local TARGET=$2
 	shift 2
 
-	[ -d "$GUARD" ] || [ -f "$GUARD" ] || return 0
+	if [ ! -e "$TARGET" ]; then
+		echo "Error: $NAME target not found: $TARGET" >&2
+		exit 1
+	fi
 
 	echo " "
 	if "$@"; then
 		echo "$NAME has been fixed!"
 	else
-		echo "$NAME fix failed; continuing!"
+		echo "Error: $NAME fix failed!" >&2
+		exit 1
 	fi
 }
 
-#关闭GnuTLS的TPM2自动探测，避免引入未声明的TSS2依赖
+# 可选修补入口：目标不存在时跳过，存在时必须修补成功
+FIX_IF_PRESENT() {
+	local NAME=$1
+	local TARGET=$2
+	shift 2
+
+	[ -e "$TARGET" ] || return 0
+	FIX_REQUIRED "$NAME" "$TARGET" "$@"
+}
+
+# 关闭GnuTLS的TPM2自动探测，避免引入未声明的TSS2依赖
+patch_gnutls() {
+	local FILE=$1
+	if ! grep -Fq -- '--without-tpm2' "$FILE"; then
+		sed -i '/package\.mk/a CONFIGURE_ARGS += --without-tpm2' "$FILE"
+	fi
+	grep -Fq -- '--without-tpm2' "$FILE"
+}
+
 GNUTLS_FILE="$FEEDS_PATH/packages/libs/gnutls/Makefile"
-FIX "gnutls" "$GNUTLS_FILE" sed -i '/package.mk/a CONFIGURE_ARGS += --without-tpm2' "$GNUTLS_FILE"
+FIX_IF_PRESENT "gnutls" "$GNUTLS_FILE" patch_gnutls "$GNUTLS_FILE"
 
-#从HomeProxy的conffiles(keep.d)移除dashboard，避免sysupgrade备份膨胀~8MB
+# 从HomeProxy的conffiles(keep.d)移除dashboard，避免sysupgrade备份膨胀~8MB
+patch_homeproxy_keepd() {
+	local FILE=$1
+	grep -Fq 'conffiles' "$FILE"
+	sed -i -E '\|^[[:space:]]*/etc/homeproxy/dashboard(/.*)?[[:space:]]*$|d' "$FILE"
+	! grep -Eq '/etc/homeproxy/dashboard' "$FILE"
+}
+
 HP_MK="$PACKAGE_PATH/packages/luci-app-homeproxy/Makefile"
-FIX "homeproxy-keepd" "$HP_MK" sed -i '\|^/etc/homeproxy/dashboard/$|d' "$HP_MK"
+FIX_REQUIRED "homeproxy-keepd" "$HP_MK" patch_homeproxy_keepd "$HP_MK"
 
-#固化LuCI getFeatures 300s缓存，减少小内存路由器频繁探测进程/文件开销
+# 固化HomeProxy init.d护栏：
+# 1) 全平台禁core dump（core="0"），防止崩溃写爆tmpfs/RAM
+# 2) 低内存设备（MemTotal < 600000 kB，如AX6/360v6）自动施加GOMEMLIMIT与GOGC=50
+patch_homeproxy_init() {
+	python3 - "$1" <<'PY'
+import pathlib, re, sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text(encoding='utf-8')
+
+core_pat = re.compile(r'procd_set_param limits core=(?:"unlimited"|unlimited) nofile="1000000 1000000"')
+core_rep = 'procd_set_param limits core="0" nofile="1000000 1000000"'
+if core_pat.search(text):
+    text, n = core_pat.subn(core_rep, text)
+    if n < 1:
+        sys.exit(1)
+elif core_rep not in text:
+    sys.exit(1)
+if re.search(r'limits\s+core=(?:"unlimited"|unlimited)', text):
+    sys.exit(1)
+
+if 'GOMEMLIMIT=32MiB' not in text:
+    fn_anchor = 'register_instances() {\n\tlocal role path cert binary_revision\n'
+    fn_inject = (
+        '\tlocal mem_total_kb\n'
+        '\tmem_total_kb="$(awk \'/^MemTotal:/ {print $2; exit}\' /proc/meminfo 2>/dev/null || echo 0)"\n'
+    )
+    if fn_anchor not in text:
+        sys.exit(1)
+    text = text.replace(fn_anchor, fn_anchor + fn_inject, 1)
+
+    env_anchor = '\t\tprocd_set_param env "HOMEPROXY_BINARY_REVISION=$binary_revision"\n'
+    env_inject = (
+        '\t\tif [ "${mem_total_kb:-0}" -gt 0 ] && [ "${mem_total_kb:-0}" -lt 600000 ]; then\n'
+        '\t\t\tif [ "$role" = "c" ]; then\n'
+        '\t\t\t\tprocd_append_param env "GOMEMLIMIT=32MiB" "GOGC=50"\n'
+        '\t\t\telse\n'
+        '\t\t\t\tprocd_append_param env "GOMEMLIMIT=24MiB" "GOGC=50"\n'
+        '\t\t\tfi\n'
+        '\t\tfi\n'
+    )
+    if env_anchor not in text:
+        sys.exit(1)
+    text = text.replace(env_anchor, env_anchor + env_inject, 1)
+
+path.write_text(text, encoding='utf-8')
+PY
+}
+
+HP_INIT="$PACKAGE_PATH/packages/luci-app-homeproxy/root/etc/init.d/homeproxy"
+FIX_REQUIRED "homeproxy-init" "$HP_INIT" patch_homeproxy_init "$HP_INIT"
+
+# 固化EasyTier init.d护栏：
+# 1) 禁core dump（core="0"）
+# 2) 内置日志截断阈值由5120KB下调至512KB，适配小内存路由器
+patch_easytier_init() {
+	python3 - "$1" <<'PY'
+import pathlib, re, sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text(encoding='utf-8')
+
+core_old = 'procd_set_param limits core="unlimited"'
+core_new = 'procd_set_param limits core="0"'
+if core_old in text:
+    text = text.replace(core_old, core_new)
+elif core_new not in text:
+    sys.exit(1)
+if re.search(r'limits\s+core=(?:"unlimited"|unlimited)', text):
+    sys.exit(1)
+
+log_old = r'if [ \$LOG_SIZE -gt 5120 ]; then'
+log_new = r'if [ \$LOG_SIZE -gt 512 ]; then'
+if log_old in text:
+    text = text.replace(log_old, log_new)
+elif log_new not in text:
+    sys.exit(1)
+if '-gt 5120' in text:
+    sys.exit(1)
+
+path.write_text(text, encoding='utf-8')
+PY
+}
+
+ET_INIT="$PACKAGE_PATH/luci-app-easytier/luci-app-easytier/root/etc/init.d/easytier"
+FIX_REQUIRED "easytier-init" "$ET_INIT" patch_easytier_init "$ET_INIT"
+
+# zram-swap默认算法优先使用zstd（内核支持时），否则回退lzo
+patch_zram_init() {
+	python3 - "$1" <<'PY'
+import pathlib, sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text(encoding='utf-8')
+
+marker = 'grep -qw zstd "/sys/block/$( basename "$dev" )/comp_algorithm"'
+if marker in text:
+    sys.exit(0)
+
+old = (
+    '\tif [ -z "$zram_comp_algo" ]; then\n'
+    '\t\t# default to lzo, which is always available\n'
+    '\t\tzram_comp_algo="lzo"\n'
+    '\tfi\n'
+)
+new = (
+    '\tif [ -z "$zram_comp_algo" ]; then\n'
+    '\t\t# prefer zstd when supported by the kernel zram module, else lzo\n'
+    '\t\tif grep -qw zstd "/sys/block/$( basename "$dev" )/comp_algorithm"; then\n'
+    '\t\t\tzram_comp_algo="zstd"\n'
+    '\t\telse\n'
+    '\t\t\tzram_comp_algo="lzo"\n'
+    '\t\tfi\n'
+    '\tfi\n'
+)
+if old not in text:
+    sys.exit(1)
+
+path.write_text(text.replace(old, new, 1), encoding='utf-8')
+PY
+}
+
+ZRAM_INIT="$PACKAGE_PATH/system/zram-swap/files/zram.init"
+FIX_REQUIRED "zram-init" "$ZRAM_INIT" patch_zram_init "$ZRAM_INIT"
+
+# 固化LuCI getFeatures 300s缓存，减少小内存路由器频繁探测进程/文件开销
 patch_luci_features() {
 	python3 - "$1" <<'PY'
 import pathlib, re, sys
@@ -80,4 +236,4 @@ PY
 }
 
 LUCI_UCODE="$FEEDS_PATH/luci/modules/luci-base/root/usr/share/rpcd/ucode/luci"
-FIX "luci-features-cache" "$LUCI_UCODE" patch_luci_features "$LUCI_UCODE"
+FIX_REQUIRED "luci-features-cache" "$LUCI_UCODE" patch_luci_features "$LUCI_UCODE"

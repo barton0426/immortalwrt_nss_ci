@@ -24,6 +24,7 @@ on:
           #- IPQ95XX（无此设备）
           #- MEDIATEK-WIFI-YES（无此设备）
           #- ROCKCHIP（无此设备）
+          - ARMSR
           - X86
           - TEST
       SOURCE:

@@ -5,7 +5,9 @@
 #移除luci-app-attendedsysupgrade
 find ./feeds/luci/collections/ -type f -name "Makefile" -exec sed -i "/attendedsysupgrade/d" {} +
 #修改默认主题
-find ./feeds/luci/collections/ -type f -name "Makefile" -exec sed -i "s/luci-theme-bootstrap/luci-theme-$WRT_THEME/g" {} +
+if [ "$WRT_THEME" != "bootstrap" ]; then
+	find ./feeds/luci/collections/ -type f -name "Makefile" -exec sed -i "s/luci-theme-bootstrap/luci-theme-$WRT_THEME/g" {} +
+fi
 #修改immortalwrt.lan关联IP
 find ./feeds/luci/modules/luci-mod-system/ -type f -name "flash.js" -exec sed -i "s/192\.168\.[0-9]*\.[0-9]*/$WRT_IP/g" {} +
 #添加编译日期标识
@@ -67,10 +69,18 @@ fi
 if [[ "${WRT_TARGET^^}" == *"ARMSR"* ]]; then
 	sed -i 's/ $(if $(CONFIG_aarch64),kmod-thunderx-net)//' ./target/linux/armsr/image/Makefile
 	DNSMASQ_INIT="./package/network/services/dnsmasq/files/dnsmasq.init"
-	if [ -f "$DNSMASQ_INIT" ] && ! grep -q 'nofile="65535 65535"' "$DNSMASQ_INIT"; then
-		sed -i '/procd_open_instance \$cfg/a \\tprocd_set_param limits nofile="65535 65535"' "$DNSMASQ_INIT"
-		echo "armsr dnsmasq nofile limit injected!"
+	if [ ! -f "$DNSMASQ_INIT" ]; then
+		echo "Error: $DNSMASQ_INIT not found for ARMSR nofile patch!" >&2
+		exit 1
 	fi
+	if ! grep -q 'nofile="65535 65535"' "$DNSMASQ_INIT"; then
+		sed -i '/procd_open_instance \$cfg/a \\tprocd_set_param limits nofile="65535 65535"' "$DNSMASQ_INIT"
+	fi
+	if ! grep -q 'nofile="65535 65535"' "$DNSMASQ_INIT"; then
+		echo "Error: failed to inject dnsmasq nofile limit for ARMSR!" >&2
+		exit 1
+	fi
+	echo "armsr dnsmasq nofile limit verified!"
 fi
 
 #高通平台调整

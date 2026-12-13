@@ -10,6 +10,97 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPORT_DIR="${GITHUB_WORKSPACE:-$PWD}/build-reports"
 mkdir -p "$REPORT_DIR"
 
+# Skip runner Rust toolchain setup when no selected package in .config
+# depends (directly or transitively via Build-Depends) on rust/host.
+# Fail open (prepare Rust) if .config or tmp/.packageinfo is absent.
+NEED_RUST=$(python3 - <<'PY'
+import pathlib, re
+
+cfg_path = pathlib.Path('.config')
+pkginfo_path = pathlib.Path('tmp/.packageinfo')
+
+if not cfg_path.is_file() or not pkginfo_path.is_file():
+    print('yes:metadata-missing')
+    raise SystemExit(0)
+
+selected = set()
+for line in cfg_path.read_text(encoding='utf-8', errors='replace').splitlines():
+    m = re.match(r'^CONFIG_PACKAGE_([A-Za-z0-9+_.-]+)=[ym]$', line)
+    if m:
+        selected.add(m.group(1))
+
+if 'rust' in selected or 'cargo' in selected:
+    print('yes:direct-rust-package')
+    raise SystemExit(0)
+
+# Parse Source-Makefile stanzas and their Build-Depends + Package names.
+stanzas = []
+cur = None
+for line in pkginfo_path.read_text(encoding='utf-8', errors='replace').splitlines():
+    if line.startswith('Source-Makefile:'):
+        makefile = line.split(':', 1)[1].strip()
+        # e.g. feeds/packages/net/shadowsocks-rust/Makefile -> shadowsocks-rust
+        src_name = pathlib.PurePosixPath(makefile).parent.name
+        cur = {'makefile': makefile, 'src': src_name, 'deps': set(), 'pkgs': set()}
+        stanzas.append(cur)
+    elif cur is None:
+        continue
+    elif line.startswith('Build-Depends:') or line.startswith('Build-Depends/host:'):
+        raw = line.split(':', 1)[1]
+        for tok in raw.split():
+            # Strip conditional prefixes (PACKAGE_foo:rust/host), leading '+', and '@arch'
+            tok = tok.split(':')[-1].lstrip('+').split('@', 1)[0]
+            if tok:
+                cur['deps'].add(tok)
+    elif line.startswith('Package:'):
+        cur['pkgs'].add(line.split(':', 1)[1].strip())
+
+rust_tokens = {'rust', 'rust/host'}
+changed = True
+while changed:
+    changed = False
+    for st in stanzas:
+        if st['src'] in rust_tokens:
+            continue
+        if any(d in rust_tokens or d.removesuffix('/host') in rust_tokens for d in st['deps']):
+            rust_tokens.add(st['src'])
+            rust_tokens.add(st['src'] + '/host')
+            for pkg in st['pkgs']:
+                rust_tokens.add(pkg)
+                rust_tokens.add(pkg + '/host')
+            changed = True
+
+rust_pkgs = set()
+for st in stanzas:
+    if st['src'] in rust_tokens:
+        rust_pkgs.update(st['pkgs'])
+
+matched = sorted(selected & rust_pkgs)
+if matched:
+    print('yes:' + ','.join(matched[:5]))
+    raise SystemExit(0)
+
+# Fallback: scan Source-Makefiles of selected packages for direct rust-package.mk / rust/host references.
+for st in stanzas:
+    if not (selected & st['pkgs']):
+        continue
+    mk_path = pathlib.Path(st['makefile'])
+    if mk_path.is_file():
+        mk_text = mk_path.read_text(encoding='utf-8', errors='replace')
+        if 'rust-package.mk' in mk_text or 'rust/host' in mk_text:
+            print('yes:makefile:' + st['src'])
+            raise SystemExit(0)
+
+print('no')
+PY
+)
+
+if [ "$NEED_RUST" = "no" ]; then
+	echo "No Rust-dependent packages selected in .config; skipping Rust toolchain setup." | tee "$REPORT_DIR/rust-toolchain.txt"
+	exit 0
+fi
+echo "Rust toolchain required ($NEED_RUST)"
+
 # Ask the feed for its target triple so CI and OpenWrt use the same mapping.
 RUST_TARGET=$(make --no-print-directory -s -f - TOPDIR="$PWD" ci-rust-target <<'MAKE'
 include $(TOPDIR)/rules.mk
