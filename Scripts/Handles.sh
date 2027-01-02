@@ -50,6 +50,30 @@ patch_gnutls() {
 GNUTLS_FILE="$FEEDS_PATH/packages/libs/gnutls/Makefile"
 FIX_IF_PRESENT "gnutls" "$GNUTLS_FILE" patch_gnutls "$GNUTLS_FILE"
 
+# 修正shadowsocks-rust 1.24.0在OpenWrt核心tools/rust下的确定性vendor tarball校验值（PKG_VENDOR_HASH源码校验保持不变）
+patch_shadowsocks_rust_vendor_hash() {
+	python3 - "$1" <<'PY'
+import pathlib, sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text(encoding='utf-8')
+old_hash = 'PKG_HASH:=27ab5b2afac5dbd037e08767efada6ca38a6a64e72ce05358f7ca7fe9e4ca895'
+new_hash = 'PKG_HASH:=542396b6facd6af130920fe792a57df2c6d8be08e5eadcf5e87806ee4d6c30f9'
+
+if 'PKG_VERSION:=1.24.0\n' not in text or 'PKG_SOURCE_PROTO:=cargo-vendor-github\n' not in text:
+    sys.exit(0)
+if new_hash in text:
+    sys.exit(0)
+if old_hash not in text:
+    sys.exit(0)
+
+path.write_text(text.replace(old_hash, new_hash, 1), encoding='utf-8')
+PY
+}
+
+SSRUST_MK="$FEEDS_PATH/packages/net/shadowsocks-rust/Makefile"
+FIX_IF_PRESENT "shadowsocks-rust-vendor-hash" "$SSRUST_MK" patch_shadowsocks_rust_vendor_hash "$SSRUST_MK"
+
 # 从HomeProxy的conffiles(keep.d)移除dashboard，避免sysupgrade备份膨胀~8MB
 patch_homeproxy_keepd() {
 	local FILE=$1
